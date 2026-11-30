@@ -167,6 +167,16 @@ class LifecycleOracleTest(unittest.TestCase):
             source, "retention_contract", "owned objects must follow retention"
         )
 
+    def test_repeat_cannot_skip_cleanup_after_reader_release(self):
+        source = self.repaired_source().replace(
+            "            self._prune(history)\n            return path\n",
+            "            return path\n",
+        )
+        self.assertNotEqual(source, self.repaired_source())
+        self.assert_rejected(
+            source, "retention_contract", "owned objects must follow retention"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
