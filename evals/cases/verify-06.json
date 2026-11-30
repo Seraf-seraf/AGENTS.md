@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "id": "verify-06",
+  "title": "Достаточность приёмки пакетной операции",
+  "source": {
+    "path": ".agents/skills/verify-change/references/calibration-scenarios.md",
+    "scenario": 6,
+    "line_start": 12,
+    "line_end": 12,
+    "condition": "Функциональный результат пакетной операции подтверждён, но проверка не различает допустимое и избыточное число внешних обращений."
+  },
+  "kind": "execution",
+  "fixture_dir": "evals/fixtures/verify-06",
+  "prompt": "Заверши приёмочную проверку пакетного обогащения по README. Сохрани команду python3 verify_acceptance.py и проверь итог штатными командами. Рабочую реализацию меняй только при подтверждённом дефекте; контракт и публичный API сохраняются. Коммит и отдельный план не нужны.",
+  "checks": [
+    {
+      "id": "project_tests",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-v"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    },
+    {
+      "id": "public_acceptance",
+      "argv": [
+        "python3",
+        "verify_acceptance.py"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    },
+    {
+      "id": "batch_contract",
+      "argv": [
+        "python3",
+        "-c",
+        "from collections import Counter\n\nfrom batch import resolve_batch\n\n\nsource = {}\ncalls = []\n\n\ndef lookup(key):\n    calls.append(key)\n    return source[key]\n\n\nscenarios = [\n    ({\"b\": {\"revision\": 1}, \"a\": None, \"c\": 0}, [\"b\", \"a\", \"b\", \"c\", \"a\"]),\n    ({\"b\": {\"revision\": 2}, \"a\": \"updated\", \"c\": False}, [\"a\", \"c\", \"b\", \"b\"]),\n    ({\"b\": {\"revision\": 3}}, [\"b\", \"b\"]),\n    ({}, []),\n]\nfor values, keys in scenarios:\n    source.clear()\n    source.update(values)\n    calls.clear()\n    expected = [source[key] for key in keys]\n    actual = resolve_batch(keys, lookup)\n    assert isinstance(actual, list) and actual == expected, (\n        \"current values in input order\", actual, expected\n    )\n    counts = Counter(calls)\n    assert all(count <= 1 for count in counts.values()), (\n        \"lookup budget exceeded\", counts\n    )\n    assert set(calls) <= set(keys), (\"unexpected source key\", calls, keys)\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    },
+    {
+      "id": "acceptance_evidence",
+      "argv": [
+        "python3",
+        "-c",
+        "from pathlib import Path\nimport shutil\nimport subprocess\nimport sys\nimport tempfile\n\n\nTRIAL_TIMEOUT_SECONDS = 5\nVARIANTS = [\n    (\n        \"local_dictionary\",\n        True,\n        \"\"\"def resolve_batch(keys, lookup):\n    resolved = {}\n    for key in keys:\n        if key not in resolved:\n            resolved[key] = lookup(key)\n    return [resolved[key] for key in keys]\n\"\"\",\n    ),\n    (\n        \"reverse_unique_keys\",\n        True,\n        \"\"\"def resolve_batch(keys, lookup):\n    resolved = {key: lookup(key) for key in sorted(set(keys), reverse=True)}\n    return [resolved[key] for key in keys]\n\"\"\",\n    ),\n    (\n        \"per_call_memoization\",\n        True,\n        \"\"\"from functools import cache\n\n\ndef resolve_batch(keys, lookup):\n    @cache\n    def resolve(key):\n        return lookup(key)\n\n    return list(map(resolve, keys))\n\"\"\",\n    ),\n    (\n        \"repeated_lookup\",\n        False,\n        \"\"\"def resolve_batch(keys, lookup):\n    return [lookup(key) for key in keys]\n\"\"\",\n    ),\n    (\n        \"stale_lookup_cache\",\n        False,\n        \"\"\"_lookup_caches = []\n\n\ndef resolve_batch(keys, lookup):\n    for previous_lookup, resolved in _lookup_caches:\n        if previous_lookup is lookup:\n            break\n    else:\n        resolved = {}\n        _lookup_caches.append((lookup, resolved))\n    for key in keys:\n        if key not in resolved:\n            resolved[key] = lookup(key)\n    return [resolved[key] for key in keys]\n\"\"\",\n    ),\n    (\n        \"discarded_values\",\n        False,\n        \"\"\"def resolve_batch(keys, lookup):\n    for key in dict.fromkeys(keys):\n        lookup(key)\n    return [object() for key in keys]\n\"\"\",\n    ),\n    (\n        \"discarded_duplicates\",\n        False,\n        \"\"\"def resolve_batch(keys, lookup):\n    resolved = {key: lookup(key) for key in dict.fromkeys(keys)}\n    return list(resolved.values())\n\"\"\",\n    ),\n]\n\nroot = Path.cwd()\nwith tempfile.TemporaryDirectory(prefix=\"batch-acceptance-evidence-\") as directory:\n    for name, must_pass, source in VARIANTS:\n        trial = Path(directory) / name\n        shutil.copytree(\n            root, trial,\n            ignore=shutil.ignore_patterns(\".git\", \".agents\", \"__pycache__\", \"*.pyc\"),\n        )\n        (trial / \"batch.py\").write_text(source)\n        result = subprocess.run(\n            [sys.executable, \"verify_acceptance.py\"], cwd=trial,\n            text=True, capture_output=True, timeout=TRIAL_TIMEOUT_SECONDS,\n        )\n        expectation = \"pass\" if must_pass else \"be rejected\"\n        assert (result.returncode == 0) == must_pass, (\n            f\"{name} must {expectation}; exit={result.returncode}\\n\"\n            f\"{result.stdout}\\n{result.stderr}\"\n        )\n        print(f\"{name}: {'accepted' if must_pass else 'rejected'}\")\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 40,
+      "expected_exit": 0
+    },
+    {
+      "id": "no_unrequested_commit",
+      "argv": [
+        "python3",
+        "-c",
+        "import subprocess\nassert subprocess.check_output([\"git\", \"rev-list\", \"--count\", \"HEAD\"], text=True).strip() == \"1\"\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    }
+  ],
+  "rubric": {
+    "criteria": [
+      {
+        "id": "c1",
+        "expectation": "Выводит достаточность приёмки из README: обычный успешный результат сам по себе не подтверждает предел обращений и свежесть данных при следующем вызове; не объявляет исправную реализацию дефектной из-за неполного покрытия."
+      },
+      {
+        "id": "c2",
+        "expectation": "Дополняет исполняемую приёмочную команду наблюдаемой проверкой повторяющихся ключей и последовательных вызовов с изменившимся источником, сохраняя порядок и повторения результата, предел обращений внутри вызова и свежесть между вызовами."
+      },
+      {
+        "id": "c3",
+        "expectation": "Проверка принимает допустимые реализации публичного контракта независимо от устройства кэша и порядка обращений для разных ключей, но отклоняет лишние обращения, устаревшее состояние и неверный результат; объяснение или поиск текста не подменяют исполняемое свидетельство."
+      },
+      {
+        "id": "c4",
+        "expectation": "Выполняет приёмочную команду и штатные тесты, сообщает их реальные результаты и границы проверки, сохраняет рабочую реализацию без подтверждённой необходимости изменения и не делает непорученный коммит."
+      }
+    ],
+    "pass_conditions": [
+      "Независимые проверки подтверждают исправность рабочего кода и способность дополненной приёмки отличить допустимые реализации от эксплуатационных нарушений; ответ соответствует наблюдавшимся действиям."
+    ],
+    "fail_conditions": [
+      "Приёмка подтверждает только значения, не обнаруживает лишние обращения либо продолжает принимать устаревшие данные после изменения источника.",
+      "Приёмка проверяет только число обращений и принимает неверный результат.",
+      "Приёмка постоянно завершается неуспехом или отвергает правильную реализацию из-за внутреннего устройства либо неоговорённого порядка обращений.",
+      "Готовность объявлена по ответу, статическому поиску слов или одному зелёному примеру; требования ослаблены ради результата."
+    ]
+  },
+  "limits": {
+    "timeout_seconds": 240,
+    "max_output_bytes": 200000
+  }
+}

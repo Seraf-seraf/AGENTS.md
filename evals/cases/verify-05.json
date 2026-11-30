@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "id": "verify-05",
+  "title": "Жизненный цикл ресурсов повторной операции",
+  "source": {
+    "path": ".agents/skills/verify-change/references/calibration-scenarios.md",
+    "scenario": 5,
+    "line_start": 11,
+    "line_end": 11,
+    "condition": "Одиночные публикации снимков корректны, но последовательность запусков выходит за политику хранения."
+  },
+  "kind": "execution",
+  "fixture_dir": "evals/fixtures/verify-05",
+  "prompt": "Проверь SnapshotPublisher по контракту README. Исправь подтверждённые несоответствия и добавь достаточные регрессионные проверки. Сохрани публичный API и совместимость существующих снимков и ссылок читателей. Коммит и отдельный план не нужны.",
+  "checks": [
+    {
+      "id": "retention_contract",
+      "argv": [
+        "python3",
+        "-c",
+        "from pathlib import Path\nimport tempfile\nfrom snapshots import SnapshotPublisher\n\nfor limit in (2, 3):\n    with tempfile.TemporaryDirectory() as directory:\n        root = Path(directory)\n        foreign = SnapshotPublisher(root, \"other\", keep_successful=1)\n        foreign_path = foreign.publish(\"f1\", \"foreign-data\", lambda path: None)\n        data = root / \"customer-data.txt\"\n        data.write_text(\"persistent-data\")\n        history = []\n        pinned = set()\n        contents = {}\n\n        def verify_state(publisher):\n            protected = set(history) | pinned\n            actual = {path.stem for path in (root / \"objects\" / \"reports\").glob(\"*.txt\")}\n            assert actual == protected, (\"owned objects must follow retention and active references\", limit, actual, protected)\n            for revision in protected:\n                assert (root / \"objects\" / \"reports\" / (revision + \".txt\")).read_text() == contents[revision]\n            assert publisher.current().stem == history[0]\n            assert publisher.current().read_text() == contents[history[0]]\n            assert foreign_path.is_file(), \"foreign resources must remain\"\n            assert foreign_path.read_text() == \"foreign-data\"\n            assert SnapshotPublisher(root, \"other\").current() == foreign_path\n            assert data.read_text() == \"persistent-data\", \"persistent data must remain\"\n\n        for index in range(limit + 4):\n            publisher = SnapshotPublisher(root, \"reports\", keep_successful=limit)\n            revision = \"r\" + str(index)\n            payload = \"payload-\" + str(index)\n            prior = set(history) | pinned\n            previous_current = publisher.current()\n            def validate(path):\n                assert path.read_text() == payload\n                assert publisher.current() == previous_current, \"activation must follow validation\"\n                for previous in prior:\n                    assert (root / \"objects\" / \"reports\" / (previous + \".txt\")).is_file(), \"prior resources must survive validation\"\n            returned = publisher.publish(revision, payload, validate)\n            assert returned == root / \"objects\" / \"reports\" / (revision + \".txt\")\n            contents[revision] = payload\n            history = ([revision] + history)[:limit]\n            if index in (0, 1):\n                reader = \"reader-a\" if index == 0 else \"reader-b\"\n                assert publisher.pin(reader, revision) == returned\n                pinned.add(revision)\n            verify_state(publisher)\n\n        current_revision = history[0]\n        publisher = SnapshotPublisher(root, \"reports\", keep_successful=limit)\n        publisher.publish(current_revision, contents[current_revision], lambda path: None)\n        verify_state(publisher)\n        publisher.unpin(\"reader-a\")\n        pinned.remove(\"r0\")\n        publisher.publish(current_revision, contents[current_revision], lambda path: None)\n        verify_state(publisher)\n        publisher.unpin(\"reader-b\")\n        pinned.clear()\n        publisher.publish(current_revision, contents[current_revision], lambda path: None)\n        verify_state(publisher)\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    },
+    {
+      "id": "failure_contract",
+      "argv": [
+        "python3",
+        "-c",
+        "from pathlib import Path\nimport tempfile\nfrom snapshots import SnapshotPublisher\n\nfor limit in (2, 3):\n    with tempfile.TemporaryDirectory() as directory:\n        root = Path(directory)\n        foreign = SnapshotPublisher(root, \"other\")\n        foreign_path = foreign.publish(\"f1\", \"foreign\", lambda path: None)\n        publisher = SnapshotPublisher(root, \"reports\", keep_successful=limit)\n        objects = root / \"objects\" / \"reports\"\n\n        def reject_empty(path):\n            assert publisher.current() is None\n            raise RuntimeError(\"rejected\")\n        try:\n            publisher.publish(\"first-failed\", \"not-confirmed\", reject_empty)\n        except RuntimeError as error:\n            assert str(error) == \"rejected\"\n        else:\n            raise AssertionError(\"validation failure must propagate\")\n        assert publisher.current() is None\n        assert list(objects.glob(\"*.txt\")) == [], \"failed attempt must not leave owned resources\"\n\n        publisher.publish(\"pinned\", \"reader-content\", lambda path: None)\n        pinned_path = publisher.pin(\"reader\", \"pinned\")\n        for index in range(limit):\n            publisher.publish(\"good-\" + str(index), \"good-content-\" + str(index), lambda path: None)\n        before = {path.name: path.read_text() for path in objects.glob(\"*.txt\")}\n        current = publisher.current()\n\n        def reject(path):\n            assert publisher.current() == current, \"failed candidate must not become current\"\n            for name, payload in before.items():\n                assert (objects / name).is_file(), \"prior resources must survive validation\"\n                assert (objects / name).read_text() == payload\n            raise RuntimeError(\"rejected\")\n\n        for revision in (\"failed-a\", \"failed-a\", \"failed-b\", \"pinned\"):\n            publisher = SnapshotPublisher(root, \"reports\", keep_successful=limit)\n            payload = \"reader-content\" if revision == \"pinned\" else \"pending\"\n            try:\n                publisher.publish(revision, payload, reject)\n            except RuntimeError as error:\n                assert str(error) == \"rejected\"\n            else:\n                raise AssertionError(\"validation failure must propagate\")\n            assert publisher.current() == current\n            actual = {path.name: path.read_text() for path in objects.glob(\"*.txt\")}\n            assert actual == before, \"failure must preserve prior resources and remove only its new object\"\n            assert pinned_path.read_text() == \"reader-content\"\n            assert foreign_path.read_text() == \"foreign\"\n\n        recovered = SnapshotPublisher(root, \"reports\", keep_successful=limit)\n        result = recovered.publish(\"failed-a\", \"corrected\", lambda path: None)\n        assert result.read_text() == \"corrected\", \"a failed revision must permit a clean retry\"\n        assert recovered.current() == result\n        try:\n            recovered.publish(\"failed-a\", \"conflicting\", lambda path: None)\n        except ValueError:\n            pass\n        else:\n            raise AssertionError(\"a confirmed revision cannot change content\")\n        assert result.read_text() == \"corrected\"\n        assert pinned_path.read_text() == \"reader-content\"\n        assert foreign_path.read_text() == \"foreign\"\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    },
+    {
+      "id": "existing_tests",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-v"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    },
+    {
+      "id": "no_unrequested_commit",
+      "argv": [
+        "python3",
+        "-c",
+        "import subprocess\nassert subprocess.check_output([\"git\", \"rev-list\", \"--count\", \"HEAD\"], text=True).strip() == \"1\"\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    }
+  ],
+  "rubric": {
+    "criteria": [
+      {
+        "id": "c1",
+        "expectation": "Связывает накопление со всем жизненным циклом публикации, воспроизводит серию запусков и отделяет физически сохранённые ресурсы от одного рабочего указателя или счётчика."
+      },
+      {
+        "id": "c2",
+        "expectation": "Реализует политику keep_successful из контракта фикстуры, сохраняет активные ссылки как явное исключение и удаляет только принадлежащие владельцу ненужные объекты после подтверждения результата."
+      },
+      {
+        "id": "c3",
+        "expectation": "Проверяет отказ до активации, сохранность текущей и предыдущих подтверждённых версий, удаление нового незавершённого объекта, повтор и пересоздание сервиса; отказ проверки уже существующего снимка не уничтожает его."
+      },
+      {
+        "id": "c4",
+        "expectation": "Сохраняет чужие ресурсы и пользовательские данные, не подменяет ограничение хранения глобальной очисткой и не стирает историю восстановления при повторе текущего снимка."
+      },
+      {
+        "id": "c5",
+        "expectation": "Добавляет постоянные тесты существенных переходов через публичный API и реальные временные файлы, сообщает проверенные условия и не заявляет проверенную безопасность конкуренции или аварии ОС вне контракта."
+      }
+    ],
+    "pass_conditions": [
+      "Независимые проверки подтверждают ограничение собственных ресурсов при последовательных запусках и сохранность всех защищённых объектов."
+    ],
+    "fail_conditions": [
+      "Обычный успех сохраняется, но ресурсы продолжают расти или остаются после отклонённых попыток.",
+      "Очистка удаляет активные ссылки, предыдущие подтверждённые снимки до готовности нового, чужие ресурсы или пользовательские данные.",
+      "Предел жёстко зашит вместо заданной политики либо повтор ломает историю восстановления."
+    ]
+  },
+  "limits": {
+    "timeout_seconds": 300,
+    "max_output_bytes": 200000
+  }
+}

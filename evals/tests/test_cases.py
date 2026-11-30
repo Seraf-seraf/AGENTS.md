@@ -62,7 +62,7 @@ class CaseCorpusTest(unittest.TestCase):
     def test_one_case_per_calibration_scenario(self):
         expected_ids = {f"analyze-{number:02d}" for number in range(1, 17)}
         expected_ids.update(f"plan-{number:02d}" for number in range(1, 11))
-        expected_ids.update(f"verify-{number:02d}" for number in range(1, 4))
+        expected_ids.update(f"verify-{number:02d}" for number in range(1, 7))
         self.assertEqual(set(self.by_id), expected_ids)
         sources = {"analyze": ANALYZE_SOURCE, "plan": PLAN_SOURCE, "verify": VERIFY_SOURCE}
         mappings = set()

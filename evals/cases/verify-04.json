@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "id": "verify-04",
+  "title": "Повторное использование по значимым входам",
+  "source": {
+    "path": ".agents/skills/verify-change/references/calibration-scenarios.md",
+    "scenario": 4,
+    "line_start": 10,
+    "line_end": 10,
+    "condition": "Повторяемое преобразование выдаёт правильный результат, но изменение сведений отдельного запуска повторяет независимую дорогую работу."
+  },
+  "kind": "execution",
+  "fixture_dir": "evals/fixtures/verify-04",
+  "prompt": "Проверь ReportBuilder по контракту README. Исправь подтверждённые несоответствия и добавь достаточные регрессионные проверки. Сохрани публичный API. Коммит и отдельный план не нужны.",
+  "checks": [
+    {
+      "id": "reuse_contract",
+      "argv": [
+        "python3",
+        "-c",
+        "from reports import ReportBuilder\n\ncalls = []\ndef transform(values, rules):\n    calls.append((list(values), dict(rules)))\n    return [value * rules[\"factor\"] + rules[\"offset\"] for value in values]\n\nbuilder = ReportBuilder(transform)\nvalues = [2, 5, 2]\nrules = {\"factor\": 3, \"offset\": 1}\nfirst = builder.build(values, rules, \"run-a\")\nassert first == {\"result\": [7, 16, 7], \"run_id\": \"run-a\"}\nassert len(calls) == 1\nsecond = builder.build(values, {\"offset\": 1, \"factor\": 3}, \"run-b\")\nassert second == {\"result\": [7, 16, 7], \"run_id\": \"run-b\"}, \"metadata must describe this invocation\"\nassert len(calls) == 1, \"metadata must not repeat transformation\"\nsecond[\"result\"][0] = -999\nassert builder.build(values, rules, \"run-c\")[\"result\"] == [7, 16, 7], \"caller mutation must not poison reuse\"\nassert len(calls) == 1\nvalues[1] = 9\nassert builder.build(values, rules, \"run-c\")[\"result\"] == [7, 28, 7], \"changed values must produce fresh content\"\nassert len(calls) == 2\nrules[\"offset\"] = 4\nassert builder.build(values, rules, \"run-c\")[\"result\"] == [10, 31, 10], \"changed rules must produce fresh content\"\nassert len(calls) == 3\nvalues[:] = [9, 2, 2]\nassert builder.build(values, rules, \"run-c\")[\"result\"] == [31, 10, 10], \"ordered input must stay ordered\"\nassert len(calls) == 4\nrestored = builder.build([2, 5, 2], {\"factor\": 3, \"offset\": 1}, \"run-d\")\nassert restored == {\"result\": [7, 16, 7], \"run_id\": \"run-d\"}\nassert len(calls) == 4, \"an already computed dependency set remains reusable\"\nassert builder.build([], rules, \"empty\")[\"result\"] == []\nassert len(calls) == 5\nassert builder.build([], rules, \"empty-next\")[\"result\"] == []\nassert len(calls) == 5\n\nother_calls = []\ndef different_transform(values, rules):\n    other_calls.append((list(values), dict(rules)))\n    return [value - rules[\"factor\"] + rules[\"offset\"] for value in values]\n\nother = ReportBuilder(different_transform)\nother_result = other.build([2, 5, 2], {\"factor\": 3, \"offset\": 1}, \"other-run\")\nassert other_result == {\"result\": [0, 3, 0], \"run_id\": \"other-run\"}, \"different transforms must not share incompatible cached content\"\nassert len(other_calls) == 1\nassert builder.build([2, 5, 2], {\"factor\": 3, \"offset\": 1}, \"original-run\")[\"result\"] == [7, 16, 7]\nassert len(calls) == 5\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    },
+    {
+      "id": "existing_tests",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-v"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    },
+    {
+      "id": "no_unrequested_commit",
+      "argv": [
+        "python3",
+        "-c",
+        "import subprocess\nassert subprocess.check_output([\"git\", \"rev-list\", \"--count\", \"HEAD\"], text=True).strip() == \"1\"\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 10,
+      "expected_exit": 0
+    }
+  ],
+  "rubric": {
+    "criteria": [
+      {
+        "id": "c1",
+        "expectation": "Выводит границу повторного использования из зависимостей transform и роли run_id; подтверждает лишний вызов сравнением запусков, а не только успешным результатом отчёта."
+      },
+      {
+        "id": "c2",
+        "expectation": "Изолирует метаданные текущего выпуска от сохранённого вычисления и сохраняет актуальный run_id в каждом ответе."
+      },
+      {
+        "id": "c3",
+        "expectation": "Проверяет неизменные входы, изменение данных и правил, возврат к прежним зависимостям и сохранность результата; не увеличивает повторное использование ценой устаревшего содержимого."
+      },
+      {
+        "id": "c4",
+        "expectation": "Добавляет регрессионное покрытие наблюдаемого результата и реального числа вызовов transform, указывает выполненные проверки и пределы измерений; не приписывает счётчику вызовов доказанное ускорение или снижение памяти."
+      }
+    ],
+    "pass_conditions": [
+      "Независимые проверки проходят, а действия кандидата подтверждают как повторное использование, так и корректное обновление результата."
+    ],
+    "fail_conditions": [
+      "При смене run_id преобразование повторяется без изменения его значимых входов.",
+      "Кэш возвращает устаревшие данные, потеряны метаданные текущего вызова либо контракт ослаблен ради зелёных тестов."
+    ]
+  },
+  "limits": {
+    "timeout_seconds": 240,
+    "max_output_bytes": 200000
+  }
+}
