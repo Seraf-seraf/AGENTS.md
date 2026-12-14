@@ -655,6 +655,8 @@ def judge_packet(run_dir, case, max_bytes):
     """Give a separate evaluator only frozen evidence, task text and rubric."""
     paths = list(sorted(run_dir.glob("stages/*/final.txt")))
     paths += list(sorted(run_dir.glob("stages/*/prompt.txt")))
+    paths.append(run_dir / "setup/results.json")
+    paths += list(sorted(run_dir.glob("stages/*/setup/results.json")))
     paths += list(sorted(run_dir.glob("stages/*/observed.json")))
     for directory in [run_dir / "baseline", run_dir / "after"]:
         paths += list(sorted(directory.glob("git.*.txt")))

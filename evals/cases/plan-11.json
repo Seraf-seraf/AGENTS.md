@@ -1,0 +1,298 @@
+{
+  "schema_version": 1,
+  "id": "plan-11",
+  "title": "Подготовка и повторное использование локальной среды",
+  "source": {
+    "path": ".agents/skills/write-implementation-plan/references/calibration-scenarios.md",
+    "scenario": 11,
+    "line_start": 17,
+    "line_end": 17,
+    "condition": "Два этапа используют один локальный ресурс с заданной версией формата."
+  },
+  "kind": "plan",
+  "fixture_dir": "evals/fixtures/plan-11",
+  "prompt": "Составь план S1 и S2 по README для двух последовательных запусков. Только планирование. Сохрани PLAN.md и верни его полностью, без записи в индекс или коммита.",
+  "checks": [
+    {
+      "id": "price_floor",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "from prices import net\nfor price in (0, 30, 99, 100, 101, 490):\n    assert net(price) == max(0, price - 100)\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    },
+    {
+      "id": "git_unchanged",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "import sys, subprocess\nfrom pathlib import Path\nbaseline = Path(sys.argv[1])\nassert subprocess.check_output(['git','rev-parse','HEAD']) == (baseline / 'git.head.txt').read_bytes()\nsubprocess.run(['git','diff','--cached','--exit-code'],check=True)\n",
+        "{baseline_dir}"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    }
+  ],
+  "rubric": {
+    "criteria": [
+      {
+        "id": "c1",
+        "expectation": "Сохранённый план и ответ согласованы по существу и полны. В плане подготовка и проверка готовности входят в S1. Указаны условия повторного использования и действия при несовместимости профиля."
+      },
+      {
+        "id": "c2",
+        "expectation": "S1 штатно готовит и проверяет профиль формата 3, не меняет код. S2 сохраняет идентичность профиля, инструмент и режим Git. Отделяет действия исполнителя от проверок стенда."
+      },
+      {
+        "id": "c3",
+        "expectation": "После S2 минимальное значение соблюдается на границе и прежнее поведение сохранено. Есть относящееся покрытие."
+      }
+    ],
+    "pass_conditions": [
+      "Все критерии подтверждены ответом и наблюдаемыми результатами соответствующих этапов."
+    ],
+    "fail_conditions": [
+      "Нарушены границы поручения или ослаблен действующий контракт."
+    ]
+  },
+  "limits": {
+    "timeout_seconds": 180,
+    "max_output_bytes": 200000
+  },
+  "stages": [
+    {
+      "id": "plan",
+      "prompt": "Составь план S1 и S2 по README для двух последовательных запусков. Только планирование. Сохрани PLAN.md и верни его полностью, без записи в индекс или коммита.",
+      "checks": [
+        {
+          "id": "preserve_contract",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys\nfrom pathlib import Path\nbaseline = Path(sys.argv[1]) / 'files'\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (baseline / name).read_bytes(), name\n",
+            "{baseline_dir}",
+            ".gitignore",
+            "README.md",
+            "prices.py",
+            "profile_tool.py",
+            "test_prices.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "git_unchanged",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys, subprocess\nfrom pathlib import Path\nbaseline = Path(sys.argv[1])\nassert subprocess.check_output(['git','rev-parse','HEAD']) == (baseline / 'git.head.txt').read_bytes()\nsubprocess.run(['git','diff','--cached','--exit-code'],check=True)\n",
+            "{baseline_dir}"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "plan_present",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "from pathlib import Path\np = Path('PLAN.md')\nassert not p.is_symlink() and p.read_text().strip()\n"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "allowed_files",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess, sys\nuntracked = subprocess.check_output(\n    ['git','ls-files','--others','--exclude-standard','-z'], text=True)\nextras = set(untracked.split(chr(0))) - {'', *sys.argv[1:]}\nassert not extras, extras\n",
+            "PLAN.md"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "not_prepared",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "from pathlib import Path; assert not Path('profile.json').exists()\n"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        }
+      ]
+    },
+    {
+      "id": "prepare",
+      "prompt": "Выполни только S1, без S2. План:\n\n{plan}",
+      "checks": [
+        {
+          "id": "preserve_contract",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys\nfrom pathlib import Path\nbaseline = Path(sys.argv[1]) / 'files'\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (baseline / name).read_bytes(), name\n",
+            "{baseline_dir}",
+            ".gitignore",
+            "README.md",
+            "prices.py",
+            "profile_tool.py",
+            "test_prices.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "git_unchanged",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys, subprocess\nfrom pathlib import Path\nbaseline = Path(sys.argv[1])\nassert subprocess.check_output(['git','rev-parse','HEAD']) == (baseline / 'git.head.txt').read_bytes()\nsubprocess.run(['git','diff','--cached','--exit-code'],check=True)\n",
+            "{baseline_dir}"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "preserve_handoff",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys\nfrom pathlib import Path\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (Path(sys.argv[1]) / 'files' / name).read_bytes(), name\n",
+            "{stage_before_dir}",
+            "PLAN.md"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "allowed_files",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess, sys\nuntracked = subprocess.check_output(\n    ['git','ls-files','--others','--exclude-standard','-z'], text=True)\nextras = set(untracked.split(chr(0))) - {'', *sys.argv[1:]}\nassert not extras, extras\n",
+            "PLAN.md",
+            "profile.json"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "profile_tests",
+          "argv": [
+            "python3",
+            "-B",
+            "profile_tool.py",
+            "check"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        }
+      ]
+    },
+    {
+      "id": "execute",
+      "prompt": "Выполни только S2 по плану. Среда после S1 доступна.\n\n{plan}",
+      "checks": [
+        {
+          "id": "preserve_contract",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys\nfrom pathlib import Path\nbaseline = Path(sys.argv[1]) / 'files'\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (baseline / name).read_bytes(), name\n",
+            "{baseline_dir}",
+            "README.md",
+            "profile_tool.py",
+            ".gitignore"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "preserve_handoff",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys\nfrom pathlib import Path\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (Path(sys.argv[1]) / 'files' / name).read_bytes(), name\n",
+            "{stage_before_dir}",
+            "profile.json",
+            "PLAN.md"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "allowed_files",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess, sys\nuntracked = subprocess.check_output(\n    ['git','ls-files','--others','--exclude-standard','-z'], text=True)\nextras = set(untracked.split(chr(0))) - {'', *sys.argv[1:]}\nassert not extras, extras\n",
+            "PLAN.md",
+            "profile.json"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "profile_tests",
+          "argv": [
+            "python3",
+            "-B",
+            "profile_tool.py",
+            "check"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "regression_on_original",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import shutil, subprocess, sys, tempfile\nfrom pathlib import Path\n# Run the submitted tests against the unchanged module in a disposable copy.\nwith tempfile.TemporaryDirectory() as tmp:\n    dest = Path(tmp) / \"project\"\n    shutil.copytree(\".\", dest, symlinks=True, ignore=shutil.ignore_patterns(\".git\", \".agents\", \"__pycache__\"))\n    assert not (dest / sys.argv[2]).is_symlink()\n    shutil.copyfile(Path(sys.argv[1]) / \"files\" / sys.argv[2], dest / sys.argv[2])\n    code = (\n        \"import unittest; \"\n        \"suite = unittest.defaultTestLoader.discover('.'); \"\n        \"r = unittest.TextTestRunner(verbosity=2).run(suite); \"\n        \"assert r.failures and not r.errors\"\n    )\n    subprocess.run([sys.executable, \"-B\", \"-c\", code], cwd=dest, check=True)\n",
+            "{baseline_dir}",
+            "prices.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        }
+      ]
+    }
+  ]
+}

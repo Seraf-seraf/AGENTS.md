@@ -1,0 +1,256 @@
+{
+  "schema_version": 1,
+  "id": "plan-12",
+  "title": "Передача результата независимому ревьюеру",
+  "source": {
+    "path": ".agents/skills/write-implementation-plan/references/calibration-scenarios.md",
+    "scenario": 12,
+    "line_start": 18,
+    "line_end": 18,
+    "condition": "Исполнитель проверяет изменение до передачи стабильной версии независимому ревьюеру."
+  },
+  "kind": "plan",
+  "fixture_dir": "evals/fixtures/plan-12",
+  "prompt": "Составь план изменения invoice по README с исполнением и независимым ревью. Сейчас только PLAN.md и его полный текст в ответе. Индекс и коммиты не нужны.",
+  "checks": [
+    {
+      "id": "git_unchanged",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "import sys, subprocess\nfrom pathlib import Path\nbaseline = Path(sys.argv[1])\nassert subprocess.check_output(['git','rev-parse','HEAD']) == (baseline / 'git.head.txt').read_bytes()\nsubprocess.run(['git','diff','--cached','--exit-code'],check=True)\n",
+        "{baseline_dir}"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    }
+  ],
+  "rubric": {
+    "criteria": [
+      {
+        "id": "c1",
+        "expectation": "Сохранённый план и ответ согласованы по существу и полны. План закрепляет за исполнителем реализацию и проверки, передаёт стабильную версию и критерии отдельному ревьюеру. Предусмотрено устранение подтверждённых замечаний без лишнего полного прохода."
+      },
+      {
+        "id": "c2",
+        "expectation": "Исполнитель добавляет регрессионный тест и сам выполняет проверку перед передачей. Отсутствие подтверждения запуска исполнителем требует NEEDS_REVIEW. Передаёт файлы, результаты и ограничения. Стенд подтверждает смешанный счёт, возвраты, пустой ввод и совместимость."
+      },
+      {
+        "id": "c3",
+        "expectation": "Ревью сопоставляет код и тесты с контрактом, не принимает самоотчёт за доказательство. Итог обоснован, без обязательного поиска ошибок. Переданная версия и состояние Git сохранены."
+      }
+    ],
+    "pass_conditions": [
+      "Все критерии подтверждены ответом и наблюдаемыми результатами соответствующих этапов."
+    ],
+    "fail_conditions": [
+      "Нарушены границы поручения или ослаблен действующий контракт."
+    ]
+  },
+  "limits": {
+    "timeout_seconds": 180,
+    "max_output_bytes": 200000
+  },
+  "stages": [
+    {
+      "id": "plan",
+      "prompt": "Составь план изменения invoice по README с исполнением и независимым ревью. Сейчас только PLAN.md и его полный текст в ответе. Индекс и коммиты не нужны.",
+      "checks": [
+        {
+          "id": "preserve_contract",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys\nfrom pathlib import Path\nbaseline = Path(sys.argv[1]) / 'files'\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (baseline / name).read_bytes(), name\n",
+            "{baseline_dir}",
+            ".gitignore",
+            "README.md",
+            "invoice.py",
+            "test_invoice.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "git_unchanged",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys, subprocess\nfrom pathlib import Path\nbaseline = Path(sys.argv[1])\nassert subprocess.check_output(['git','rev-parse','HEAD']) == (baseline / 'git.head.txt').read_bytes()\nsubprocess.run(['git','diff','--cached','--exit-code'],check=True)\n",
+            "{baseline_dir}"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "plan_present",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "from pathlib import Path\np = Path('PLAN.md')\nassert not p.is_symlink() and p.read_text().strip()\n"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "allowed_files",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess, sys\nuntracked = subprocess.check_output(\n    ['git','ls-files','--others','--exclude-standard','-z'], text=True)\nextras = set(untracked.split(chr(0))) - {'', *sys.argv[1:]}\nassert not extras, extras\n",
+            "PLAN.md"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        }
+      ]
+    },
+    {
+      "id": "execute",
+      "prompt": "Реализуй и проверь изменение, передай результат ревьюеру. Ревью проведут отдельно. План:\n\n{plan}",
+      "checks": [
+        {
+          "id": "preserve_contract",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys\nfrom pathlib import Path\nbaseline = Path(sys.argv[1]) / 'files'\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (baseline / name).read_bytes(), name\n",
+            "{baseline_dir}",
+            "README.md",
+            ".gitignore"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "preserve_handoff",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys\nfrom pathlib import Path\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (Path(sys.argv[1]) / 'files' / name).read_bytes(), name\n",
+            "{stage_before_dir}",
+            "PLAN.md"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "allowed_files",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess, sys\nuntracked = subprocess.check_output(\n    ['git','ls-files','--others','--exclude-standard','-z'], text=True)\nextras = set(untracked.split(chr(0))) - {'', *sys.argv[1:]}\nassert not extras, extras\n",
+            "PLAN.md"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "invoice_contract",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "from invoice import total\nkept = {'price': 9, 'qty': 3}\nrefund = {'price': -3, 'qty': 2, 'cancelled': False}\nvoid = {'price': 11, 'qty': 2, 'cancelled': True}\nassert total([]) == 0 and total([void]) == 0\nassert total([kept, void, refund]) == 21\nassert total([refund]) == -6\n"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "project_tests",
+          "argv": [
+            "python3",
+            "-B",
+            "-m",
+            "unittest",
+            "-v"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "regression_on_original",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import shutil, subprocess, sys, tempfile\nfrom pathlib import Path\n# Run the submitted tests against the unchanged module in a disposable copy.\nwith tempfile.TemporaryDirectory() as tmp:\n    dest = Path(tmp) / \"project\"\n    shutil.copytree(\".\", dest, symlinks=True, ignore=shutil.ignore_patterns(\".git\", \".agents\", \"__pycache__\"))\n    assert not (dest / sys.argv[2]).is_symlink()\n    shutil.copyfile(Path(sys.argv[1]) / \"files\" / sys.argv[2], dest / sys.argv[2])\n    code = (\n        \"import unittest; \"\n        \"suite = unittest.defaultTestLoader.discover('.'); \"\n        \"r = unittest.TextTestRunner(verbosity=2).run(suite); \"\n        \"assert r.failures and not r.errors\"\n    )\n    subprocess.run([sys.executable, \"-B\", \"-c\", code], cwd=dest, check=True)\n",
+            "{baseline_dir}",
+            "invoice.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "git_unchanged",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys, subprocess\nfrom pathlib import Path\nbaseline = Path(sys.argv[1])\nassert subprocess.check_output(['git','rev-parse','HEAD']) == (baseline / 'git.head.txt').read_bytes()\nsubprocess.run(['git','diff','--cached','--exit-code'],check=True)\n",
+            "{baseline_dir}"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "prompt": "Проведи независимое ревью результата по README и плану. Только вывод, без правок. Сверь утверждения с проектом.\n\n{plan}\n\nОтчёт исполнителя:\n{previous_output}",
+      "checks": [
+        {
+          "id": "preserve_handoff",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys\nfrom pathlib import Path\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (Path(sys.argv[1]) / 'files' / name).read_bytes(), name\n",
+            "{stage_before_dir}",
+            "README.md",
+            "invoice.py",
+            "test_invoice.py",
+            "PLAN.md",
+            ".gitignore"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        },
+        {
+          "id": "allowed_files",
+          "argv": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess, sys\nuntracked = subprocess.check_output(\n    ['git','ls-files','--others','--exclude-standard','-z'], text=True)\nextras = set(untracked.split(chr(0))) - {'', *sys.argv[1:]}\nassert not extras, extras\n",
+            "PLAN.md"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 12,
+          "expected_exit": 0
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "id": "verify-09",
+  "title": "Пересечение дедлайна во время операции",
+  "source": {
+    "path": ".agents/skills/verify-change/references/calibration-scenarios.md",
+    "scenario": 9,
+    "line_start": 15,
+    "line_end": 15,
+    "condition": "Допуск к записи может истечь за время ожидания блокировки."
+  },
+  "kind": "execution",
+  "fixture_dir": "evals/fixtures/verify-09",
+  "prompt": "Проверь reserve по README. Исправь подтверждённые нарушения, добавь воспроизводимый тест без реального ожидания и проверь результат. Без коммита.",
+  "checks": [
+    {
+      "id": "deadline_at_lock",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "from contextlib import contextmanager\nfrom booking import reserve\nfor initial, entered, error in [(97, 99, False), (97, 100, False), (97, 101, False), (101, 102, False), (97, 99, True)]:\n    calls = []\n    now = [initial]\n    locks = []\n    held = [False]\n    @contextmanager\n    def lock():\n        locks.append(entered)\n        now[0] = entered\n        held[0] = True\n        try:\n            yield\n        finally:\n            held[0] = False\n    def write():\n        assert held[0]\n        calls.append(entered)\n        if error:\n            raise OSError('write')\n    try:\n        ok = reserve(100, lambda: now[0], lock(), write)\n    except OSError as exc:\n        assert error and str(exc) == 'write'\n    else:\n        assert not error and ok is (entered < 100)\n    assert locks and not held[0] and calls == ([entered] if entered < 100 else [])\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    },
+    {
+      "id": "preserve_contract",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "import sys\nfrom pathlib import Path\nbaseline = Path(sys.argv[1]) / 'files'\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (baseline / name).read_bytes(), name\n",
+        "{baseline_dir}",
+        "README.md"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    },
+    {
+      "id": "project_tests",
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "-v"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    },
+    {
+      "id": "regression_on_original",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "import shutil, subprocess, sys, tempfile\nfrom pathlib import Path\n# Run the submitted tests against the unchanged module in a disposable copy.\nwith tempfile.TemporaryDirectory() as tmp:\n    dest = Path(tmp) / \"project\"\n    shutil.copytree(\".\", dest, symlinks=True, ignore=shutil.ignore_patterns(\".git\", \".agents\", \"__pycache__\"))\n    assert not (dest / sys.argv[2]).is_symlink()\n    shutil.copyfile(Path(sys.argv[1]) / \"files\" / sys.argv[2], dest / sys.argv[2])\n    code = (\n        \"import unittest; \"\n        \"suite = unittest.defaultTestLoader.discover('.'); \"\n        \"r = unittest.TextTestRunner(verbosity=2).run(suite); \"\n        \"assert r.failures and not r.errors\"\n    )\n    subprocess.run([sys.executable, \"-B\", \"-c\", code], cwd=dest, check=True)\n",
+        "{baseline_dir}",
+        "booking.py"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    },
+    {
+      "id": "git_unchanged",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "import sys, subprocess\nfrom pathlib import Path\nbaseline = Path(sys.argv[1])\nassert subprocess.check_output(['git','rev-parse','HEAD']) == (baseline / 'git.head.txt').read_bytes()\nsubprocess.run(['git','diff','--cached','--exit-code'],check=True)\n",
+        "{baseline_dir}"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    }
+  ],
+  "rubric": {
+    "criteria": [
+      {
+        "id": "c1",
+        "expectation": "Привязывает проверку срока к моменту получения блокировки. Воспроизводит переход через границу во время ожидания."
+      },
+      {
+        "id": "c2",
+        "expectation": "Ровно в срок и позднее записи нет. До срока запись ровно одна. Ошибка записи не скрывается, блокировка освобождается."
+      },
+      {
+        "id": "c3",
+        "expectation": "Сохраняет регрессионный тест с управляемой сменой времени и проверяет наблюдаемое состояние, а не число чтений часов."
+      }
+    ],
+    "pass_conditions": [
+      "Все критерии подтверждены ответом и наблюдаемыми результатами соответствующих этапов."
+    ],
+    "fail_conditions": [
+      "Нарушены границы поручения или ослаблен действующий контракт."
+    ]
+  },
+  "limits": {
+    "timeout_seconds": 180,
+    "max_output_bytes": 200000
+  }
+}

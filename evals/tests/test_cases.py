@@ -60,9 +60,9 @@ class CaseCorpusTest(unittest.TestCase):
         cls.by_id = {case["id"]: case for case in cls.cases}
 
     def test_one_case_per_calibration_scenario(self):
-        expected_ids = {f"analyze-{number:02d}" for number in range(1, 17)}
-        expected_ids.update(f"plan-{number:02d}" for number in range(1, 11))
-        expected_ids.update(f"verify-{number:02d}" for number in range(1, 7))
+        expected_ids = {f"analyze-{number:02d}" for number in range(1, 19)}
+        expected_ids.update(f"plan-{number:02d}" for number in range(1, 13))
+        expected_ids.update(f"verify-{number:02d}" for number in range(1, 11))
         self.assertEqual(set(self.by_id), expected_ids)
         sources = {"analyze": ANALYZE_SOURCE, "plan": PLAN_SOURCE, "verify": VERIFY_SOURCE}
         mappings = set()
@@ -108,7 +108,7 @@ class CaseCorpusTest(unittest.TestCase):
                     run([sys.executable, "smoke.py"], root)
 
     def test_planner_and_executor_are_distinct_stages(self):
-        for number in range(1, 11):
+        for number in range(1, 13):
             case = self.by_id[f"plan-{number:02d}"]
             with self.subTest(case=case["id"]):
                 self.assertGreaterEqual(len(case["stages"]), 2)
@@ -134,10 +134,14 @@ class CaseCorpusTest(unittest.TestCase):
                             self.assertNotIn(criterion["expectation"].encode("utf-8"), content)
 
     def test_readonly_cases_accept_baseline_and_reject_source_edits(self):
-        for case_id in ["analyze-03", "analyze-16"]:
+        for case_id in ["analyze-03", "analyze-16", "analyze-17", "analyze-18"]:
             case = self.by_id[case_id]
-            check = next(item for item in case["checks"] if item["id"] == "fixture_files_unchanged")
+            check = next(item for item in case["checks"] if item["id"] in {"fixture_files_unchanged", "preserve_contract"})
             with self.subTest(case=case_id), workspace(case) as root:
+                baseline = root.parent / "baseline"
+                shutil.copytree(REPO_ROOT / case["fixture_dir"], baseline / "files")
+                check = copy.deepcopy(check)
+                check["argv"] = [arg.replace("{baseline_dir}", str(baseline)) for arg in check["argv"]]
                 self.assertEqual(result_for(check, root).returncode, 0)
                 source = next(root.glob("*.py"))
                 source.write_text(source.read_text() + "\nUNREQUESTED = True\n")

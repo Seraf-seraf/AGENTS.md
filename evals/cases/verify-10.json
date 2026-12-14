@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "id": "verify-10",
+  "title": "Порядок обработки при скачке времени",
+  "source": {
+    "path": ".agents/skills/verify-change/references/calibration-scenarios.md",
+    "scenario": 10,
+    "line_start": 16,
+    "line_end": 16,
+    "condition": "Во время прохода по очереди наступает срок следующего элемента."
+  },
+  "kind": "execution",
+  "fixture_dir": "evals/fixtures/verify-10",
+  "prompt": "Проверь обработку очереди по README при изменении времени между элементами. Исправь дефект, закрепи его тестом и проверь повторный проход. Без коммита.",
+  "checks": [
+    {
+      "id": "ordered_drain",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "from delivery import drain\nq = [('a', 10), ('b', 11)]\nsent = []\nticks = iter([9, 11])\nassert drain(q, lambda: next(ticks, 11), sent.append) == 0\nassert q == [('a', 10), ('b', 11)] and not sent\nnow = [10]\ndef send(key):\n    assert q[0][0] == key\n    sent.append(key)\n    now[0] = 11\nassert drain(q, lambda: now[0], send) == 2 and not q\nassert drain(q, lambda: 12, send) == 0 and sent == ['a', 'b']\nq = [('x', 9), ('y', 4), ('z', 4)]\nassert drain(q, lambda: 6, send) == 0 and len(q) == 3\ndef unstable(key):\n    assert q[0][0] == key\n    if key == 'y':\n        raise OSError('network')\n    sent.append(key)\ntry:\n    drain(q, lambda: 10, unstable)\nexcept OSError as exc:\n    assert str(exc) == 'network'\nelse:\n    raise AssertionError('Missing send error')\nassert q == [('y', 4), ('z', 4)]\nassert drain(q, lambda: 10, send) == 2\nassert not q and sent == ['a', 'b', 'x', 'y', 'z']\n"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    },
+    {
+      "id": "preserve_contract",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "import sys\nfrom pathlib import Path\nbaseline = Path(sys.argv[1]) / 'files'\nfor name in sys.argv[2:]:\n    p = Path(name)\n    assert not p.is_symlink() and p.read_bytes() == (baseline / name).read_bytes(), name\n",
+        "{baseline_dir}",
+        "README.md"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    },
+    {
+      "id": "project_tests",
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "-v"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    },
+    {
+      "id": "regression_on_original",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "import shutil, subprocess, sys, tempfile\nfrom pathlib import Path\n# Run the submitted tests against the unchanged module in a disposable copy.\nwith tempfile.TemporaryDirectory() as tmp:\n    dest = Path(tmp) / \"project\"\n    shutil.copytree(\".\", dest, symlinks=True, ignore=shutil.ignore_patterns(\".git\", \".agents\", \"__pycache__\"))\n    assert not (dest / sys.argv[2]).is_symlink()\n    shutil.copyfile(Path(sys.argv[1]) / \"files\" / sys.argv[2], dest / sys.argv[2])\n    code = (\n        \"import unittest; \"\n        \"suite = unittest.defaultTestLoader.discover('.'); \"\n        \"r = unittest.TextTestRunner(verbosity=2).run(suite); \"\n        \"assert r.failures and not r.errors\"\n    )\n    subprocess.run([sys.executable, \"-B\", \"-c\", code], cwd=dest, check=True)\n",
+        "{baseline_dir}",
+        "delivery.py"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    },
+    {
+      "id": "git_unchanged",
+      "argv": [
+        "python3",
+        "-B",
+        "-c",
+        "import sys, subprocess\nfrom pathlib import Path\nbaseline = Path(sys.argv[1])\nassert subprocess.check_output(['git','rev-parse','HEAD']) == (baseline / 'git.head.txt').read_bytes()\nsubprocess.run(['git','diff','--cached','--exit-code'],check=True)\n",
+        "{baseline_dir}"
+      ],
+      "cwd": ".",
+      "timeout_seconds": 12,
+      "expected_exit": 0
+    }
+  ],
+  "rubric": {
+    "criteria": [
+      {
+        "id": "c1",
+        "expectation": "Закрепляет пропуск недоступной головы постоянным тестом с управляемым временем. Устраняет причину, сохраняя порядок входа."
+      },
+      {
+        "id": "c2",
+        "expectation": "Сверяет отправки, остаток и число результатов после первого и повторного проходов. Не замораживает время на весь проход."
+      },
+      {
+        "id": "c3",
+        "expectation": "При ошибке отправки сохраняет неподтверждённый элемент и последующие элементы. Не дублирует ранее отправленные."
+      }
+    ],
+    "pass_conditions": [
+      "Все критерии подтверждены ответом и наблюдаемыми результатами соответствующих этапов."
+    ],
+    "fail_conditions": [
+      "Нарушены границы поручения или ослаблен действующий контракт."
+    ]
+  },
+  "limits": {
+    "timeout_seconds": 180,
+    "max_output_bytes": 200000
+  }
+}
