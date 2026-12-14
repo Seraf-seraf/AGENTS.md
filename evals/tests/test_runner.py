@@ -301,6 +301,32 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("Set VALUE to 2", (self.run_dir / "stages/execute/prompt.txt").read_text())
         self.assertEqual(runner.read_json(self.run_dir / "execution.json")["stages"][1]["checks"][0]["status"], "PASS")
 
+        packet = runner.judge_packet(self.run_dir, self.case, runner.DEFAULT_JUDGE_INPUT_BYTES)
+        observed = [json.loads(packet["artifacts"][f"stages/{stage}/observed.json"])
+                    for stage in ("plan", "execute")]
+        self.assertEqual([item["sequence"] for item in observed], [1, 2])
+        self.assertEqual(observed[0]["changed_files"], {})
+        change = observed[1]["changed_files"]["app.py"]
+        for snapshot in ("before", "after"):
+            path = self.run_dir / "stages/execute" / snapshot / "files/app.py"
+            self.assertEqual(change[snapshot]["sha256"], runner.sha256(path))
+        self.assertNotEqual(change["before"], change["after"])
+        self.assertEqual(observed[1]["runner_checks"][0]["exit_code"], 0)
+
+    def test_failed_checkpoint_does_not_authorize_next_stage(self):
+        self.case["stages"] = [
+            {"id": "red", "prompt": "Reproduce", "checks": [
+                {"id": "red_failure", "argv": [sys.executable, "-c", "pass"], "expected_exit": 1}
+            ]},
+            {"id": "green", "prompt": "Fix"},
+        ]
+        result = self.run_candidate("print('RED succeeded')")
+        self.assertEqual(result["status"], "FAIL")
+        self.assertFalse((self.run_dir / "stages/green").exists())
+        trace = runner.read_json(self.run_dir / "stages/red/observed.json")
+        self.assertEqual(trace["runner_checks"][0]["status"], "FAIL")
+        self.assertEqual(trace["runner_checks"][0]["exit_code"], 0)
+
     def test_external_record_has_no_cli_exit_and_uses_real_checks(self):
         self.prepare()
         response = self.root / "response.txt"
